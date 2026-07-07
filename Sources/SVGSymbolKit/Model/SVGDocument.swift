@@ -33,6 +33,21 @@ public struct SVGDocument: Equatable, Sendable {
         SVGUseResolver.resolve(document: self)
     }
 
+    /// Union bounds of artwork paths, optionally excluding hidden layers.
+    ///
+    /// Pass an empty set when computing export or preview scale so hiding layers
+    /// does not change the size or position of remaining paths.
+    public func artworkBounds(hiddenLayerIDs: Set<String> = []) -> CGRect {
+        let paths = SVGOutlinedPathBuilder.makeIndividualPaths(
+            from: resolved(),
+            hiddenLayerIDs: hiddenLayerIDs
+        )
+        let bounds = paths.reduce(CGRect.null) { partial, path in
+            partial.union(path.boundingBox)
+        }
+        return bounds.isNull ? contentBounds : bounds
+    }
+
     /// Effective bounds used for rendering and normalization.
     public var contentBounds: CGRect {
         if let viewBox {

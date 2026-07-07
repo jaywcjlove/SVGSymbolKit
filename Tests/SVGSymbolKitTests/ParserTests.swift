@@ -2,6 +2,21 @@ import XCTest
 @testable import SVGSymbolKit
 
 final class ParserTests: XCTestCase {
+    func testParseInlineStyleAttributes() throws {
+        let svg = """
+        <svg viewBox="0 0 24 24">
+          <path style="fill: currentColor" d="M0 0 H24 V24 H0 Z"/>
+          <circle style="fill:none;stroke:#000;stroke-width:2" cx="12" cy="12" r="8"/>
+        </svg>
+        """
+
+        let document = try SVGParser.parse(string: svg)
+        let path = SVGOutlinedPathBuilder.makePath(from: document)
+
+        XCTAssertFalse(path.isEmpty)
+        XCTAssertGreaterThan(path.boundingBox.width, 0)
+    }
+
     func testParseSimpleRect() throws {
         let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">

@@ -47,4 +47,30 @@ public enum SVGSymbolKit {
             to: directory
         )
     }
+
+    /// Renders regular, ultralight, and black SVG variants into an SF Symbol template SVG.
+    public static func renderSFSymbolTemplate(
+        regular: URL,
+        ultralight: URL? = nil,
+        black: URL? = nil,
+        insets: SFSymbolInsets = .init(),
+        insetsUltralight: SFSymbolInsets? = nil,
+        insetsBlack: SFSymbolInsets? = nil,
+        scales: SFSymbolExportScales = .small,
+        precision: Int = 3
+    ) throws -> String {
+        let renderer = SFSymbolRenderer(
+            insets: insets,
+            insetsUltralight: insetsUltralight,
+            insetsBlack: insetsBlack,
+            scales: scales,
+            precision: precision
+        )
+        return try renderer.render(regular: regular, ultralight: ultralight, black: black)
+    }
+
+    /// Normalizes SVG text by filling in missing `width` / `height` attributes.
+    public static func normalizeSVG(at url: URL) throws -> String {
+        try SVGNormalizer.normalize(url: url)
+    }
 }

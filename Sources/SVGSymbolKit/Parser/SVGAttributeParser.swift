@@ -3,8 +3,11 @@ import CoreGraphics
 enum SVGAttributeParser {
     static func attributes(from attributeDict: [String: String]) -> SVGAttributes {
         var attributes = SVGAttributes.empty
-
         attributes.id = attributeDict["id"]
+
+        if let style = attributeDict["style"] {
+            applyInlineStyle(style, to: &attributes)
+        }
 
         if let fill = attributeDict["fill"] {
             attributes.fill = SVGColorParser.paint(from: fill)
@@ -44,6 +47,44 @@ enum SVGAttributeParser {
         }
 
         return attributes
+    }
+
+    static func applyInlineStyle(_ style: String, to attributes: inout SVGAttributes) {
+        for declaration in style.split(separator: ";") {
+            let parts = declaration.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { continue }
+
+            let key = parts[0].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let value = parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { continue }
+
+            switch key {
+            case "fill":
+                attributes.fill = SVGColorParser.paint(from: value)
+            case "stroke":
+                attributes.stroke = SVGColorParser.paint(from: value)
+            case "stroke-width":
+                attributes.strokeWidth = parseLength(value)
+            case "stroke-linecap":
+                attributes.strokeLineCap = parseLineCap(value)
+            case "stroke-linejoin":
+                attributes.strokeLineJoin = parseLineJoin(value)
+            case "stroke-miterlimit":
+                attributes.strokeMiterLimit = CGFloat(Double(value) ?? 0)
+            case "stroke-dasharray":
+                attributes.strokeDasharray = parseDashArray(value)
+            case "stroke-dashoffset":
+                attributes.strokeDashoffset = parseLength(value)
+            case "opacity":
+                attributes.opacity = CGFloat(Double(value) ?? 1)
+            case "fill-opacity":
+                attributes.fillOpacity = CGFloat(Double(value) ?? 1)
+            case "stroke-opacity":
+                attributes.strokeOpacity = CGFloat(Double(value) ?? 1)
+            default:
+                break
+            }
+        }
     }
 
     static func parseLength(_ value: String) -> CGFloat? {

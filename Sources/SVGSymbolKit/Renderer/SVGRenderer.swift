@@ -12,10 +12,17 @@ public typealias PlatformImage = UIImage
 public struct SVGRenderer {
     public let document: SVGDocument
     public var viewportSize: CGSize?
+    public var fitting: SVGRenderFitting
 
-    public init(document: SVGDocument, viewportSize: CGSize? = nil, resolveReferences: Bool = true) {
+    public init(
+        document: SVGDocument,
+        viewportSize: CGSize? = nil,
+        resolveReferences: Bool = true,
+        fitting: SVGRenderFitting = .viewBox
+    ) {
         self.document = resolveReferences ? document.resolved() : document
         self.viewportSize = viewportSize
+        self.fitting = fitting
     }
 
     /// Combined vector path for the entire document in SVG coordinates.
@@ -35,25 +42,36 @@ public struct SVGRenderer {
         let targetSize = size ?? viewportSize ?? defaultViewportSize
         guard targetSize.width > 0, targetSize.height > 0 else { return nil }
 
-        let bounds = document.contentBounds
-        let scaleX = targetSize.width / bounds.width
-        let scaleY = targetSize.height / bounds.height
-        let scale = min(scaleX, scaleY)
-        var viewportTransform = CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY)
-        viewportTransform = viewportTransform.scaledBy(x: scale, y: scale)
-        viewportTransform = viewportTransform.translatedBy(
-            x: (targetSize.width - bounds.width * scale) / 2,
-            y: (targetSize.height - bounds.height * scale) / 2
-        )
+        let viewportTransform = viewportTransform(for: targetSize)
 
         #if canImport(AppKit)
-        let image = NSImage(size: targetSize)
-        image.lockFocus()
-        defer { image.unlockFocus() }
+        let pixelsWide = max(1, Int(targetSize.width.rounded()))
+        let pixelsHigh = max(1, Int(targetSize.height.rounded()))
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelsWide,
+            pixelsHigh: pixelsHigh,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 32
+        ) else {
+            return nil
+        }
 
-        guard let context = NSGraphicsContext.current?.cgContext else { return nil }
+        bitmap.size = targetSize
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { return nil }
+
         context.clear(CGRect(origin: .zero, size: targetSize))
+        var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: targetSize.height)
+        context.concatenate(flip)
         SVGSceneRenderer.render(document: document, in: context, viewportTransform: viewportTransform)
+
+        let image = NSImage(size: targetSize)
+        image.addRepresentation(bitmap)
         return image
         #elseif canImport(UIKit)
         let format = UIGraphicsImageRendererFormat.default()
@@ -67,6 +85,33 @@ public struct SVGRenderer {
         #else
         return nil
         #endif
+    }
+
+    public func viewportTransform(for targetSize: CGSize) -> CGAffineTransform {
+        let bounds = fittingBounds()
+        let scaleX = targetSize.width / bounds.width
+        let scaleY = targetSize.height / bounds.height
+        let scale = min(scaleX, scaleY)
+        var transform = CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY)
+        transform = transform.scaledBy(x: scale, y: scale)
+        transform = transform.translatedBy(
+            x: (targetSize.width - bounds.width * scale) / 2,
+            y: (targetSize.height - bounds.height * scale) / 2
+        )
+        return transform
+    }
+
+    private func fittingBounds() -> CGRect {
+        switch fitting {
+        case .viewBox:
+            return document.contentBounds
+        case .artwork:
+            let pathBounds = cgPath.boundingBox
+            guard !pathBounds.isNull, pathBounds.width > 0, pathBounds.height > 0 else {
+                return document.contentBounds
+            }
+            return pathBounds
+        }
     }
 
     private var defaultViewportSize: CGSize {

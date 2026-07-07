@@ -265,6 +265,9 @@ public enum PathDataParser {
             } else if character == "-" && !currentNumber.isEmpty {
                 flushNumber()
                 currentNumber.append(character)
+            } else if character == "." && currentNumber.contains(".") {
+                flushNumber()
+                currentNumber.append(character)
             } else if character == "," || character.isWhitespace {
                 flushNumber()
             } else if "0123456789.eE+-".contains(character) {
@@ -339,75 +342,114 @@ public enum PathDataParser {
         }
 
         let rotation = xAxisRotation * .pi / 180
+        let sinRotation = sin(rotation)
+        let cosRotation = cos(rotation)
         let dx = (start.x - end.x) / 2
         let dy = (start.y - end.y) / 2
-        let x1 = cos(rotation) * dx + sin(rotation) * dy
-        let y1 = -sin(rotation) * dx + cos(rotation) * dy
+        let distance = hypot(dx, dy)
+        if distance < 1e-6 {
+            builder.addLine(to: end)
+            return
+        }
 
-        let radiiCheck = (x1 * x1) / (rx * rx) + (y1 * y1) / (ry * ry)
-        if radiiCheck > 1 {
-            let scale = sqrt(radiiCheck)
+        let x1Prime = cosRotation * dx + sinRotation * dy
+        let y1Prime = -sinRotation * dx + cosRotation * dy
+        var scale = (x1Prime * x1Prime) / (rx * rx) + (y1Prime * y1Prime) / (ry * ry)
+        if scale > 1 {
+            scale = sqrt(scale)
             rx *= scale
             ry *= scale
         }
 
-        let rxSq = rx * rx
-        let rySq = ry * ry
-        let x1Sq = x1 * x1
-        let y1Sq = y1 * y1
-        var numerator = rxSq * rySq - rxSq * y1Sq - rySq * x1Sq
-        numerator = max(0, numerator)
-        let denominator = rxSq * y1Sq + rySq * x1Sq
-        var coefficient = sqrt(numerator / denominator)
+        var coefficientNumerator = rx * rx * ry * ry - rx * rx * y1Prime * y1Prime - ry * ry * x1Prime * x1Prime
+        coefficientNumerator = max(0, coefficientNumerator)
+        let coefficientDenominator = rx * rx * y1Prime * y1Prime + ry * ry * x1Prime * x1Prime
+        var coefficient = coefficientDenominator > 0 ? sqrt(coefficientNumerator / coefficientDenominator) : 0
         if largeArc == sweep {
             coefficient = -coefficient
         }
 
-        let cxPrime = coefficient * ((rx * y1) / ry)
-        let cyPrime = coefficient * (-(ry * x1) / rx)
-        let centerX = cos(rotation) * cxPrime - sin(rotation) * cyPrime + (start.x + end.x) / 2
-        let centerY = sin(rotation) * cxPrime + cos(rotation) * cyPrime + (start.y + end.y) / 2
+        let centerPrimeX = coefficient * rx * y1Prime / ry
+        let centerPrimeY = coefficient * -ry * x1Prime / rx
+        let centerX = (start.x + end.x) / 2 + cosRotation * centerPrimeX - sinRotation * centerPrimeY
+        let centerY = (start.y + end.y) / 2 + sinRotation * centerPrimeX + cosRotation * centerPrimeY
 
-        func angleBetween(_ point: CGPoint) -> CGFloat {
-            let vector = CGPoint(x: (point.x - centerX) / rx, y: (point.y - centerY) / ry)
-            let rotated = CGPoint(
-                x: cos(rotation) * vector.x + sin(rotation) * vector.y,
-                y: -sin(rotation) * vector.x + cos(rotation) * vector.y
-            )
-            return atan2(rotated.y, rotated.x)
+        let unitStartX = (x1Prime - centerPrimeX) / rx
+        let unitStartY = (y1Prime - centerPrimeY) / ry
+        let unitEndX = (-x1Prime - centerPrimeX) / rx
+        let unitEndY = (-y1Prime - centerPrimeY) / ry
+
+        var startAngle = atan2(unitStartY, unitStartX)
+        var deltaAngle = vectorAngle(fromX: unitStartX, fromY: unitStartY, toX: unitEndX, toY: unitEndY)
+        if !sweep && deltaAngle > 0 {
+            deltaAngle -= 2 * .pi
+        } else if sweep && deltaAngle < 0 {
+            deltaAngle += 2 * .pi
         }
 
-        let startAngle = angleBetween(start)
-        let endAngle = angleBetween(end)
-        var delta = endAngle - startAngle
-        if sweep && delta < 0 { delta += 2 * .pi }
-        if !sweep && delta > 0 { delta -= 2 * .pi }
+        let transform = (
+            a: cosRotation, b: sinRotation,
+            c: -sinRotation, d: cosRotation,
+            tx: centerX, ty: centerY
+        )
 
-        let segments = max(1, Int(ceil(abs(delta) / (.pi / 2))))
-        let segmentAngle = delta / CGFloat(segments)
-        var current = startAngle
-
-        for _ in 0..<segments {
-            let next = current + segmentAngle
-            let startPoint = CGPoint(
-                x: centerX + rx * cos(rotation) * cos(current) - ry * sin(rotation) * sin(current),
-                y: centerY + rx * sin(rotation) * cos(current) + ry * cos(rotation) * sin(current)
-            )
-            let endPoint = CGPoint(
-                x: centerX + rx * cos(rotation) * cos(next) - ry * sin(rotation) * sin(next),
-                y: centerY + rx * sin(rotation) * cos(next) + ry * cos(rotation) * sin(next)
-            )
-            let controlDistance = (4 / 3) * tan(segmentAngle / 4)
-            let control1 = CGPoint(
-                x: startPoint.x - controlDistance * rx * sin(rotation) * sin(current) - controlDistance * ry * cos(rotation) * cos(current),
-                y: startPoint.y + controlDistance * rx * cos(rotation) * sin(current) - controlDistance * ry * sin(rotation) * cos(current)
-            )
-            let control2 = CGPoint(
-                x: endPoint.x + controlDistance * rx * sin(rotation) * sin(next) + controlDistance * ry * cos(rotation) * cos(next),
-                y: endPoint.y - controlDistance * rx * cos(rotation) * sin(next) + controlDistance * ry * sin(rotation) * cos(next)
-            )
-            builder.addCurve(to: endPoint, control1: control1, control2: control2)
-            current = next
+        let segmentCount = max(1, Int(floor(abs(deltaAngle) / (.pi / 2)) + 1))
+        let halfDelta = (deltaAngle / CGFloat(segmentCount)) / 2
+        let handleScale: CGFloat
+        if abs(halfDelta) < 1e-3 {
+            handleScale = abs(4 / 3 * halfDelta * 0.5)
+        } else {
+            handleScale = abs(4 / 3 * (1 - cos(halfDelta)) / sin(halfDelta))
         }
+        let signedHandleScale = deltaAngle < 0 ? -handleScale : handleScale
+
+        var previousPoint: CGPoint?
+        var previousTangent = CGPoint.zero
+
+        for index in 0...segmentCount {
+            let angle = startAngle + deltaAngle * (CGFloat(index) / CGFloat(segmentCount))
+            let cosine = cos(angle)
+            let sine = sin(angle)
+            let point = applyArcTransform(
+                x: cosine * rx,
+                y: sine * ry,
+                transform: transform
+            )
+            let tangent = applyArcTransform(
+                x: -sine * rx * signedHandleScale,
+                y: cosine * ry * signedHandleScale,
+                transform: (a: transform.a, b: transform.b, c: transform.c, d: transform.d, tx: 0, ty: 0)
+            )
+
+            if let previousPoint {
+                builder.addCurve(
+                    to: point,
+                    control1: CGPoint(x: previousPoint.x + previousTangent.x, y: previousPoint.y + previousTangent.y),
+                    control2: CGPoint(x: point.x - tangent.x, y: point.y - tangent.y)
+                )
+            }
+
+            previousPoint = point
+            previousTangent = tangent
+        }
+    }
+
+    private static func vectorAngle(fromX: CGFloat, fromY: CGFloat, toX: CGFloat, toY: CGFloat) -> CGFloat {
+        let dot = fromX * toX + fromY * toY
+        let determinant = fromX * toY - fromY * toX
+        let length = hypot(fromX, fromY) * hypot(toX, toY)
+        guard length > 0 else { return 0 }
+        return atan2(determinant, dot)
+    }
+
+    private static func applyArcTransform(
+        x: CGFloat,
+        y: CGFloat,
+        transform: (a: CGFloat, b: CGFloat, c: CGFloat, d: CGFloat, tx: CGFloat, ty: CGFloat)
+    ) -> CGPoint {
+        CGPoint(
+            x: x * transform.a + y * transform.c + transform.tx,
+            y: x * transform.b + y * transform.d + transform.ty
+        )
     }
 }
