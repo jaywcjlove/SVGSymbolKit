@@ -1,4 +1,9 @@
-# SVGSymbolKit
+SVGSymbolKit
+===
+
+[![Buy me a coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://jaywcjlove.github.io/#/sponsor)
+[![Follow On X](https://img.shields.io/badge/Follow%20on%20X-333333?logo=x&logoColor=white)](https://x.com/jaywcjlove)
+[![中文](https://jaywcjlove.github.io/sb/lang/chinese.svg)](README.zh.md)
 
 SVGSymbolKit is a Swift Package for parsing, rendering, and converting SVG icons into SF Symbols–style vector assets on iOS and macOS.
 
@@ -29,7 +34,7 @@ Or via Git URL once published:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/your-org/SVGSymbolKit.git", from: "0.1.0")
+    .package(url: "https://github.com/jaywcjlove/SVGSymbolKit.git", from: "0.1.0")
 ]
 ```
 
